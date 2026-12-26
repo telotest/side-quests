@@ -19,9 +19,10 @@ import {
   readSaid,
   schemaFor,
 } from './logic'
+import { HABIT_SYSTEM, MAX_CLICKS, agreed, describe, doubts, followHabits, habitAsk, habitSchema } from './habits'
 import { ICONS } from './icons'
 import type { IconName } from './icons'
-import type { Board, ChatCursor, Exchange, Leftover, OldQuests, SideQuest, Source, View } from '../types'
+import type { Board, ChatCursor, Click, Exchange, Leftover, OldQuests, SideQuest, Source, View } from '../types'
 
 const PANE = 'side-quests'
 const TITLE = 'Quests'
@@ -93,6 +94,66 @@ async function undoLast($: EngineInterface) {
   await update($, view, v => ({ ...v, undo: null }))
 }
 
+const CLICKS = 'clicks'
+const readClicks = async ($: EngineInterface) => ((await $.store.get(CLICKS)) as Click[] | undefined) ?? []
+
+/** Closes or reopens a quest, and learns from it once it can no longer be undone. */
+async function clickQuest($: EngineInterface, q: SideQuest, did: Click['did']) {
+  const isClosing = did === 'closed'
+  await changeWithUndo($, q, isClosing ? 'Resolved' : 'Reopened', b =>
+    patch(
+      q.id,
+      isClosing
+        ? { status: 'done', isByHand: true, isByHabit: false }
+        : { status: 'open', looksSettled: false, isThanked: false, isByHand: false, isByHabit: false, signal: 'none', touchedTurn: b.turn },
+    )(b),
+  )
+  $.clock.after(UNDO_MS, () => void learn($, q, did).catch(error => $.ui.log(`side-quests: click not learned: ${error}`)))
+}
+
+async function learn($: EngineInterface, q: SideQuest, did: Click['did']) {
+  const { side, turn } = await read($, board)
+  const isStill = side.find(s => s.id === q.id)?.status === (did === 'closed' ? 'done' : 'open')
+  if (!isStill || (await read($, isOff))) return
+  const clicks = (await readClicks($)).filter(c => c.questId !== q.id || c.did !== did)
+  if (did === 'reopened' && q.isByHand) {
+    // They took back their own close; the mod was not wrong about anything.
+    await $.store.set(CLICKS, clicks.filter(c => c.questId !== q.id))
+
+    return
+  }
+  const at = await $.clock.now()
+  const click: Click = {
+    questId: q.id,
+    did,
+    title: q.title,
+    kind: q.kind,
+    ...(q.takeaway && { takeaway: q.takeaway }),
+    signal: q.signal ?? 'none',
+    origin: q.origin,
+    isLater: q.isLater,
+    quietTurns: turn - q.touchedTurn,
+    hoursOpen: Math.round((at - q.createdAt) / 360_000) / 10,
+    at,
+  }
+  await $.store.set(CLICKS, [...clicks, click].slice(-MAX_CLICKS))
+}
+
+/** Checks what the rules just decided against what this person did with quests like it. */
+async function checkHabits($: EngineInterface, before: Board) {
+  const list = doubts(before, await read($, board), await readClicks($))
+  if (list.length === 0) return
+  const r = await $.model.complete({
+    model: 'haiku',
+    system: HABIT_SYSTEM,
+    prompt: habitAsk(list),
+    schema: habitSchema(list),
+    maxTokens: 400,
+    timeoutMs: 20_000,
+  })
+  if (r.isAnswered) await change($, followHabits(agreed(list, r.text)))
+}
+
 async function openPane($: EngineInterface) {
   const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
   await update($, isPaneOpen, () => isPlaced)
@@ -147,6 +208,7 @@ async function drainOne($: EngineInterface): Promise<boolean> {
 
     return merge(b, found, x.source, now).board
   })
+  if (found) await checkHabits($, current).catch(error => $.ui.log(`side-quests: habits not checked: ${error}`))
   await update($, queue, list => list.slice(1))
 
   return true
@@ -345,7 +407,7 @@ export const register: Register = on => {
     isIdle = await isInSideChat($).catch(() => false)
     if (isIdle) return next(e)
 
-    await $.command.register({ name: 'quests', description: 'Open the quests pane, or turn tracking off or on' })
+    await $.command.register({ name: 'quests', description: 'Open the quests pane, or: off, on, learned, forget' })
     await $.command.register({ name: 'quest', description: 'Save a side quest by hand' })
     await $.command.register({ name: 'main-quest', description: 'Set your main quest by hand' })
     // The pane waits to be asked for; one left up by a reload is still up.
@@ -393,7 +455,13 @@ export const register: Register = on => {
 
       return { text: 'Side Quests is on for this chat.' }
     }
-    if (word) return { text: 'Use /quests to open the pane, /quests off to stop tracking, or /quests on to start again.' }
+    if (word === 'learned') return { text: describe(await readClicks($)) }
+    if (word === 'forget') {
+      await $.store.delete(CLICKS)
+
+      return { text: 'Side Quests forgot what it learned from your clicks. Your quests are kept.' }
+    }
+    if (word) return { text: 'Use /quests to open the pane, or add a word: off, on, learned (what it learned from you) or forget.' }
     await openPane($)
 
     return { text: 'Quests pane opened.' }
@@ -541,8 +609,7 @@ export const register: Register = on => {
     )
     const ask = (q: SideQuest) => fill($, `/btw ${q.question}`)
     const drop = (q: SideQuest) => changeWithUndo($, q, 'Deleted', remove(q.id))
-    const reopen = (q: SideQuest) =>
-      changeWithUndo($, q, 'Reopened', x => patch(q.id, { status: 'open', looksSettled: false, isThanked: false, touchedTurn: x.turn })(x))
+    const reopen = (q: SideQuest) => clickQuest($, q, 'reopened')
 
     const from = (key: string, verb: string, s: Source) =>
       s.chat === 'main' ? (
@@ -562,9 +629,7 @@ export const register: Register = on => {
           <Box key={`r-${q.id}`} gap="xs" alignItems="flex-start">
             {isDone
               ? icon(`o-${q.id}`, 'answered', 'Still unclear? Reopen', () => reopen(q))
-              : icon(`d-${q.id}`, 'open', 'Mark resolved', () =>
-                  changeWithUndo($, q, 'Resolved', patch(q.id, { status: 'done' })),
-                )}
+              : icon(`d-${q.id}`, 'open', 'Mark resolved', () => clickQuest($, q, 'closed'))}
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Button key={`t-${q.id}`} plain label={q.title} onPress={() => update($, view, toggleOpen(q.id))}>
                 <Box flexDirection="column">
@@ -584,6 +649,11 @@ export const register: Register = on => {
             <Box key={`m-${q.id}`} gap="xs" alignItems="flex-start" marginLeft={4}>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
                 {q.takeaway && <Text size="footnote">{!isDone && q.looksSettled ? `Looks settled: ${q.takeaway}` : q.takeaway}</Text>}
+                {q.isByHabit && (isDone || q.looksSettled) && (
+                  <Text dimColor size="caption">
+                    {isDone ? 'Closed because you usually close ones like this' : "Left open because you've reopened ones like this"}
+                  </Text>
+                )}
                 {!isDone && q.question !== q.title && <Text dimColor size="footnote">{q.question}</Text>}
                 {!isDone && q.isLater && <Text dimColor size="caption">You said you'd come back to this</Text>}
                 {where && from(`s-${q.id}`, verb, where)}

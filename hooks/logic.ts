@@ -4,6 +4,7 @@ import type {
   Exchange,
   QuestKind,
   SideQuest,
+  Signal,
   Source,
 } from '../types'
 
@@ -220,6 +221,7 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
   let resolved = 0
   const settled = new Map(x.settled.map(s => [s.id, s]))
   const again = new Set(x.revisited)
+  const fresh = { touchedTurn: turn, isByHabit: false }
   const side: SideQuest[] = board.side.map(q => {
     const news = settled.get(q.id)
     if (news && q.status !== 'done') {
@@ -228,12 +230,13 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
       // An answer or a choice alone never closes a quest; follow-through does.
       const isFirm = news.how === 'done' || news.how === 'confirmed'
       const looksSettled = !left && (news.how === 'explained' || news.how === 'dropped')
-      if (!isFirm) return { ...q, takeaway, looksSettled, isThanked: false, touchedTurn: turn }
+      const signal = looksSettled || isFirm ? (news.how as Signal) : 'none'
+      if (!isFirm) return { ...q, ...fresh, takeaway, looksSettled, signal, isThanked: false }
       // Half settled: the quest shrinks to what is still open.
-      if (left) return { ...q, title: clip(left, 90), question: left, takeaway, looksSettled: false, touchedTurn: turn }
+      if (left) return { ...q, ...fresh, title: clip(left, 90), question: left, takeaway, looksSettled: false, signal: 'none' }
       resolved++
 
-      return { ...q, status: 'done', takeaway, answeredIn: source, touchedTurn: turn }
+      return { ...q, ...fresh, status: 'done', takeaway, signal, answeredIn: source }
     }
 
     if (!again.has(q.id) && isJustAnswered(board, q)) {
@@ -242,11 +245,11 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
       if ((x.feedback === 'withMore' || q.isThanked) && x.isRelated[q.id] === false) {
         resolved++
 
-        return { ...q, status: 'done', touchedTurn: turn }
+        return { ...q, ...fresh, status: 'done', signal: 'thanked' }
       }
     }
 
-    return again.has(q.id) ? { ...q, looksSettled: false, isThanked: false, touchedTurn: turn } : q
+    return again.has(q.id) ? { ...q, ...fresh, looksSettled: false, isThanked: false, signal: 'none' } : q
   })
 
   let added = 0
@@ -269,7 +272,7 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
       isLater: n.later,
       source,
       ...(side.some(q => q.id === n.parentId) && { parentId: n.parentId }),
-      ...(looksSettled && { takeaway: n.takeaway, looksSettled }),
+      ...(looksSettled && { takeaway: n.takeaway, looksSettled, signal: 'explained' as const }),
       createdAt: now,
       touchedTurn: turn,
     })

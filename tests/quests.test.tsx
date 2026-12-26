@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 const MAIN = '11111111-1111-4111-8111-111111111111'
@@ -499,4 +500,109 @@ test('off makes no model calls, and on does not catch up', async ($, on) => {
   await say('back again')
   expect(w.asks).toHaveLength(3)
   await band.unmount()
+})
+
+/** A chat where each reply answers the next title, and habits are judged by `judge`. */
+async function habitChat($: Parameters<TestBody>[0], on: On, steps: ((ids: string[]) => object)[], judge: () => string) {
+  const habitAsks: string[] = []
+  let n = 0
+  const w = world(on, { [`${DIR}/${MAIN}.jsonl`]: mainFile }, ask => {
+    const ids = [...ask.matchAll(/"id":"(\w+)"/g)].map(m => m[1]!)
+    if (ask.startsWith('Past choices')) {
+      habitAsks.push(ask)
+
+      return Object.fromEntries(ids.map(id => [id, judge()]))
+    }
+
+    return steps[n++]!(ids)
+  })
+  await $.session.start(start)
+  const ui = await $.ui.mount(PANE)
+  const say = async () => {
+    await $.prompt.submit({ text: 'next' } as never)
+    await $.turn.complete({ answer: 'ok', reason: 'answer', durationMs: 1, isAborted: false, turnId: `h${n}` })
+    await w.clock.advance(10)
+  }
+  const press = async (prefix: string) =>
+    ui.press({ key: String((await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith(prefix))?.key) })
+  const open = async () => Number((await ui.find({ type: 'Text', text: /^\d+ side quest/ }))?.text?.split(' ')[0])
+  const quests = async (args: string) => ((await $.command.run({ command: 'quests', args } as never)) as { text?: string }).text
+
+  return { ...w, habitAsks, ui, say, press, open, quests }
+}
+
+const answeredStep = (title: string) => () => found({ newQuests: [quest({ title, answered: true, takeaway: `About ${title}.` })] })
+
+test('closing answered questions by hand teaches it to close ones like them', async ($, on) => {
+  let verdict = 'close'
+  const c = await habitChat($, on, ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(answeredStep), () => verdict)
+  for (let i = 0; i < 2; i++) {
+    await c.say()
+    await c.press('d-')
+    await c.clock.advance(8_000)
+  }
+  // A close that is undone teaches nothing.
+  await c.say()
+  await c.press('d-')
+  await c.ui.press({ key: 'undo' })
+  await c.clock.advance(8_000)
+  expect(await c.quests('learned')).toContain('closed 2, reopened 0 (no change yet)')
+  await c.press('d-')
+  await c.clock.advance(8_000)
+  expect(await c.quests('learned')).toContain('closed 3, reopened 0 (similar ones now close by themselves)')
+  expect(c.habitAsks).toHaveLength(0)
+
+  await c.say()
+  expect(await c.open()).toBe(0)
+  expect(c.habitAsks[0]).toContain('"title":"One"')
+  await c.ui.press({ key: 'fold-done' })
+  await c.press('t-')
+  expect(await c.ui.find({ type: 'Text', text: /you usually close ones like this/ })).toBeTruthy()
+
+  // The clicks alone are not enough: the content has to match too.
+  verdict = 'unsure'
+  await c.say()
+  expect(await c.open()).toBe(1)
+
+  expect(await c.quests('forget')).toContain('forgot')
+  verdict = 'close'
+  await c.say()
+  expect(await c.open()).toBe(2)
+  expect(c.habitAsks).toHaveLength(2)
+  await c.ui.unmount()
+})
+
+test('reopening a quest teaches it to leave ones like it open', async ($, on) => {
+  const add = (title: string) => () => found({ newQuests: [quest({ title, kind: 'action' })] })
+  const finish = (ids: string[]) => found({ settled: [{ id: ids.at(-1), how: 'done', takeaway: 'Done.', left: '' }] })
+  const c = await habitChat($, on, [add('Icon'), finish, add('Banner'), finish], () => 'leaveOpen')
+  await c.say()
+  await c.say()
+  expect(await c.open()).toBe(0)
+  await c.ui.press({ key: 'fold-done' })
+  await c.press('o-')
+  await c.clock.advance(8_000)
+  expect(await c.quests('learned')).toContain('Tasks that got done: closed 0, reopened 1 (similar ones now stay open)')
+
+  // The next one that got done stays open, and says why.
+  await c.press('d-')
+  await c.say()
+  await c.say()
+  expect(await c.open()).toBe(1)
+  await c.press('t-')
+  expect(await c.ui.find({ type: 'Text', text: /you've reopened ones like this/ })).toBeTruthy()
+  await c.ui.unmount()
+})
+
+test('taking back your own close teaches nothing', async ($, on) => {
+  const c = await habitChat($, on, [answeredStep('One')], () => 'close')
+  await c.say()
+  await c.press('d-')
+  await c.clock.advance(8_000)
+  expect(await c.quests('learned')).toContain('closed 1')
+  await c.ui.press({ key: 'fold-done' })
+  await c.press('o-')
+  await c.clock.advance(8_000)
+  expect(await c.quests('learned')).toBe('Nothing learned yet. Close or reopen quests in the pane, and Side Quests learns from it.')
+  await c.ui.unmount()
 })

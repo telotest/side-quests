@@ -30,6 +30,7 @@ In the desktop app: click + next to the message box, then Plugins, Add marketpla
 - **Links each quest to its chat:** see where it was asked and where it was resolved, and open that side chat.
 - **Quests from quests:** a question that grew out of another one is nested under it.
 - **Resolves by itself, carefully:** a quest closes only after real follow-through: you asked for it and it got done, you say you did it, checked it or understood it, or you're happy with the answer ("ok thanks") and move on to something unrelated. One question and one answer isn't enough; the quest stays open, marked **Looks settled**. If only part of it is done, it shrinks to what's left. Press a green tick to reopen a resolved quest.
+- **Learns from you:** when you close or reopen a quest by hand, it remembers. Once you've closed at least three that ended the same way, it can close similar ones by itself. Once you've reopened one, it leaves similar ones open. Both need your past clicks and the quest's topic to agree. Open a quest to see when this happened.
 - **Come back to:** an open quest nobody has mentioned for a while is brought back in that small line and in the pane, one at a time. Ones you said you'd do "later" come first.
 - **Left from earlier sessions:** open quests from other sessions in the same folder can be brought back or dropped from the pane.
 
@@ -57,6 +58,7 @@ Marking, reopening, deleting and "not now" can be undone for a few seconds with 
 - `/quests` opens the pane
 - `/quests off` stops tracking in this chat: nothing is read and no Haiku calls are made. Your quests are kept, and it stays off if you resume the chat
 - `/quests on` starts it again. Questions asked while it was off aren't picked up, though what you said may still help it judge your main quest
+- `/quests learned` shows what it has learned from your clicks, and `/quests forget` clears it
 - `/quest <text>` saves a side quest by hand
 - `/main-quest <goal>` sets your main quest by hand
 
@@ -66,9 +68,12 @@ A side chat runs as its own session, so the mod reads its transcript from the fo
 
 ## Cost and data
 
-One short Haiku call per reply, in the main chat and in its side chats, unless you turn it off with `/quests off`. Your messages and the answers go to the same Claude account the session uses. Nothing is sent to the author of this mod.
+One short Haiku call per reply, in the main chat and in its side chats, unless you turn it off with `/quests off`. Your messages and the answers go to the same Claude account the session uses. When your past clicks might change what happens to a quest, one more short call shows Haiku up to 12 similar ones for each quest it checks.
 
-Open quests are kept on your computer, outside any project, for up to 60 days, so another session in the same folder can bring them back.
+These are kept on your computer, outside any project, and never sent to the author of this mod:
+
+- open quests, for up to 60 days, so another session in the same folder can bring them back
+- your last 100 closes and reopens: the quest's title, its one-line outcome, what kind it was, how it ended, how long it was open, and when you clicked. `/quests forget` deletes them
 
 ## Limits
 

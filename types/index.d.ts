@@ -1,6 +1,9 @@
 export type QuestKind = 'concept' | 'skill' | 'reference' | 'curiosity' | 'action'
 export type QuestStatus = 'open' | 'parked' | 'done'
 
+/** How a quest last seemed to end; `none` when nothing pointed to an end. */
+export type Signal = 'none' | 'explained' | 'dropped' | 'thanked' | 'confirmed' | 'done'
+
 /** Where a question was asked or answered: the main chat, or one side chat. */
 export type Source = { chat: 'main' } | { chat: 'side'; id: string; title: string }
 
@@ -23,10 +26,31 @@ export type SideQuest = {
   looksSettled?: boolean
   /** The person was happy with the answer; the next message shows if they are past it. */
   isThanked?: boolean
+  signal?: Signal
+  /** Closed with the circle, not by the mod. */
+  isByHand?: boolean
+  /** Closed or left open because of what this person did with ones like it. */
+  isByHabit?: boolean
   answeredIn?: Source
   createdAt: number
   /** The exchange count when it last came up or was snoozed. */
   touchedTurn: number
+}
+
+/** One quest closed or reopened by hand: what the mod learns from. */
+export type Click = {
+  questId: string
+  did: 'closed' | 'reopened'
+  title: string
+  kind: QuestKind
+  takeaway?: string
+  signal: Signal
+  origin: SideQuest['origin']
+  isLater: boolean
+  /** Exchanges since it last came up, and hours since it was saved. */
+  quietTurns: number
+  hoursOpen: number
+  at: number
 }
 
 export type MainQuest = {
