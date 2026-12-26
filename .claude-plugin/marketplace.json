@@ -1,0 +1,5 @@
+{
+  "name": "side-quests",
+  "owner": { "name": "Ethan Park" },
+  "plugins": [{ "name": "side-quests", "source": "./" }]
+}
