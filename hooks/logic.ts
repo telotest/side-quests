@@ -24,8 +24,10 @@ Return JSON only:
 {
   "main": { "goal": string, "nextStep": string, "progressed": boolean } | null,
   "newQuests": [ { "title": string, "question": string, "kind": "concept"|"skill"|"reference"|"curiosity"|"action", "origin": "asked"|"spotted", "parentId": string, "later": boolean, "answered": boolean, "takeaway": string } ],
-  "answered": [ { "id": string, "takeaway": string } ],
-  "revisited": [ string ]
+  "settled": [ { "id": string, "how": "explained"|"dropped"|"decided"|"confirmed"|"done", "takeaway": string, "left": string } ],
+  "revisited": [ string ],
+  "feedback": "none"|"only"|"withMore",
+  "isRelated": { [id of each quest marked "justAnswered"]: boolean }
 }
 
 main
@@ -43,7 +45,8 @@ main
 newQuests
 - "asked": every tangent the user raised. Several questions in one message are several quests. In a side chat, the user's question is a side quest by definition.
 - "spotted": something important the answer opened up that the user did not ask about and will likely need. At most 1, and usually none.
-- Do not add the main request itself, small talk, test messages, a yes/no to the assistant, or anything already in the list (use "revisited" or "answered" with its id).
+- Do not add the main request itself, small talk, test messages, a yes/no to the assistant, or anything already in the list (use "revisited" or "settled" with its id).
+- One quest holds one thing. Two things that can be settled separately are two quests.
 - title: at most 8 words, specific enough to recognise in a week. question: the full question to ask later, understandable with no other context.
 - parentId: the id of the existing quest this one grew out of, else "".
 - Lines starting with ">" are text the user highlighted; what follows is about that text.
@@ -51,8 +54,20 @@ newQuests
 - answered: true only if this answer really explained it. An answer about HOW to save or track the question does not answer it. If later is true, answered is false.
 - takeaway: when answered, what was learned in one line of at most 20 words; else "".
 
-answered: ids of existing quests this answer fully explained, even if the user did not mention them.
-revisited: ids of existing quests that came up again but are still not fully answered.
+settled: existing open quests this exchange itself moved towards an end. Closing a quest too early is much worse than leaving it open, so when unsure, pick the weaker "how" or leave it out. "how" is one of:
+- "explained": the answer gave what the quest asks for, and nothing more happened. Never for a quest about doing or checking something.
+- "dropped": the user said they no longer want it.
+- "decided": the user chose or agreed, but it has not been carried out. An option the assistant only suggested is not decided.
+- "confirmed": the user's own message shows the quest is over for them: they put what they learned in their own words or used it correctly, or they say they did or checked the thing the quest is about. "ok", "thanks", "got it", moving on, or asking another question is NOT confirmation.
+- "done": the user asked for it or agreed to it, AND the answer reports it finished. Planned, offered, started, failed, untested, or waiting on the user is NOT done. If the user said they would do or check it themselves, only "confirmed" can end it.
+- left: "" when "how" covers the whole quest. When it covers only part, the part still open, at most 8 words, understandable with no other context.
+- takeaway: the answer, the choice made or what was done, in one line of at most 20 words. Only what this exchange shows; never guess.
+
+revisited: ids of existing quests that came up again with nothing settled, or that the user is still unsure about.
+
+feedback: whether the user's message starts by reacting positively to the previous answer, such as "ok thanks", "got it", "great" or "perfect".
+- "only": the whole message is that reaction. "withMore": the reaction, then something else. "none": no such reaction, or it comes with a doubt or a "but".
+isRelated: for each quest marked "justAnswered", true if the user's message, leaving the reaction aside, is about that quest's topic, follows up on it or doubts the answer; false if it is about something else. When unsure, true.
 Return empty arrays when nothing applies.`
 
 const text = { type: 'string' }
@@ -64,7 +79,10 @@ const object = (properties: Record<string, unknown>) => ({
   properties,
 })
 
-export const SCHEMA = object({
+const HOWS = ['explained', 'dropped', 'decided', 'confirmed', 'done'] as const
+type How = (typeof HOWS)[number]
+
+const FIELDS = {
   main: {
     anyOf: [{ type: 'null' }, object({ goal: text, nextStep: text, progressed: flag })],
   },
@@ -81,9 +99,20 @@ export const SCHEMA = object({
       takeaway: text,
     }),
   },
-  answered: { type: 'array', items: object({ id: text, takeaway: text }) },
+  settled: {
+    type: 'array',
+    items: object({ id: text, how: { type: 'string', enum: HOWS }, takeaway: text, left: text }),
+  },
   revisited: { type: 'array', items: text },
-})
+  feedback: { type: 'string', enum: ['none', 'only', 'withMore'] },
+}
+
+/** Each quest just answered is a field of its own, so none can be skipped. */
+export function schemaFor(board: Board) {
+  const ids = board.side.filter(q => isJustAnswered(board, q)).map(q => q.id)
+
+  return object({ ...FIELDS, ...(ids.length > 0 && { isRelated: object(Object.fromEntries(ids.map(id => [id, flag]))) }) })
+}
 
 export type Extracted = {
   main: { goal: string; nextStep: string; progressed: boolean } | null
@@ -97,8 +126,10 @@ export type Extracted = {
     answered: boolean
     takeaway: string
   }[]
-  answered: { id: string; takeaway: string }[]
+  settled: { id: string; how: How; takeaway: string; left: string }[]
   revisited: string[]
+  feedback: 'none' | 'only' | 'withMore'
+  isRelated: Record<string, boolean>
 }
 
 export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)} …` : s)
@@ -122,6 +153,10 @@ function history(said: string[], current: string): string {
   return [...past.slice(0, 5).map(line), `(${past.length - 20} messages left out)`, ...past.slice(-15).map(line)].join('\n')
 }
 
+/** Thanks can only be about the answer before it, not one from long ago. */
+const isJustAnswered = (board: Board, q: SideQuest) =>
+  q.status !== 'done' && q.looksSettled === true && q.touchedTurn === board.turn
+
 export function buildAsk(board: Board, x: Exchange, said: string[]): string {
   const current = {
     main: board.main && {
@@ -129,7 +164,13 @@ export function buildAsk(board: Board, x: Exchange, said: string[]): string {
       nextStep: board.main.nextStep,
       goalSetByUser: board.main.isSet === true,
     },
-    sideQuests: board.side.map(q => ({ id: q.id, title: q.title, status: q.status })),
+    sideQuests: board.side.map(q => ({
+      id: q.id,
+      title: q.title,
+      status: q.status,
+      ...(q.status !== 'done' && { question: q.question, kind: q.kind, ...(q.takeaway && { settledSoFar: q.takeaway }) }),
+      ...(isJustAnswered(board, q) && { justAnswered: true }),
+    })),
   }
   const where = x.source.chat === 'main' ? 'the MAIN chat' : `a SIDE chat titled "${x.source.title}"`
 
@@ -150,8 +191,10 @@ export function parseReply(reply: string): Extracted | null {
     return {
       main: v.main?.goal ? v.main : null,
       newQuests: list(v.newQuests).filter(q => q?.title),
-      answered: list(v.answered).filter(a => a?.id),
+      settled: list(v.settled).filter(a => a?.id),
       revisited: list(v.revisited),
+      feedback: v.feedback === 'only' || v.feedback === 'withMore' ? v.feedback : 'none',
+      isRelated: v.isRelated ?? {},
     }
   } catch {
     return null
@@ -175,17 +218,35 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
   }
 
   let resolved = 0
-  const answers = new Map(x.answered.map(a => [a.id, a.takeaway]))
+  const settled = new Map(x.settled.map(s => [s.id, s]))
   const again = new Set(x.revisited)
   const side: SideQuest[] = board.side.map(q => {
-    const takeaway = answers.get(q.id)
-    if (takeaway !== undefined && q.status !== 'done') {
+    const news = settled.get(q.id)
+    if (news && q.status !== 'done') {
+      const { takeaway } = news
+      const left = news.left?.trim()
+      // An answer or a choice alone never closes a quest; follow-through does.
+      const isFirm = news.how === 'done' || news.how === 'confirmed'
+      const looksSettled = !left && (news.how === 'explained' || news.how === 'dropped')
+      if (!isFirm) return { ...q, takeaway, looksSettled, isThanked: false, touchedTurn: turn }
+      // Half settled: the quest shrinks to what is still open.
+      if (left) return { ...q, title: clip(left, 90), question: left, takeaway, looksSettled: false, touchedTurn: turn }
       resolved++
 
       return { ...q, status: 'done', takeaway, answeredIn: source, touchedTurn: turn }
     }
 
-    return again.has(q.id) ? { ...q, touchedTurn: turn } : q
+    if (!again.has(q.id) && isJustAnswered(board, q)) {
+      if (x.feedback === 'only') return { ...q, isThanked: true, touchedTurn: turn }
+      // Happy with the answer and on to something else: they are past it.
+      if ((x.feedback === 'withMore' || q.isThanked) && x.isRelated[q.id] === false) {
+        resolved++
+
+        return { ...q, status: 'done', touchedTurn: turn }
+      }
+    }
+
+    return again.has(q.id) ? { ...q, looksSettled: false, isThanked: false, touchedTurn: turn } : q
   })
 
   let added = 0
@@ -197,22 +258,22 @@ export function merge(board: Board, x: Extracted, source: Source, now: number): 
       continue
     }
     if (n.origin === 'spotted' && ++spotted > 1) continue
-    const isDone = n.answered && !n.later
+    const looksSettled = n.answered && !n.later
     side.push({
       id: newId(),
       title: clip(n.title, 90),
       question: clip(n.question || n.title, 500),
       kind: KINDS.includes(n.kind) ? n.kind : 'curiosity',
-      status: isDone ? 'done' : 'open',
+      status: 'open',
       origin: n.origin === 'spotted' ? 'spotted' : 'asked',
       isLater: n.later,
       source,
       ...(side.some(q => q.id === n.parentId) && { parentId: n.parentId }),
-      ...(isDone && { takeaway: n.takeaway, answeredIn: source }),
+      ...(looksSettled && { takeaway: n.takeaway, looksSettled }),
       createdAt: now,
       touchedTurn: turn,
     })
-    if (!isDone) added++
+    added++
   }
 
   return {
@@ -255,7 +316,7 @@ export function forgotten(board: Board): SideQuest[] {
   const order = { later: 0, asked: 1, spotted: 2 }
 
   return board.side
-    .filter(q => q.status === 'open' && board.turn - q.touchedTurn >= FORGOTTEN_AFTER[rank(q)])
+    .filter(q => q.status === 'open' && !q.looksSettled && board.turn - q.touchedTurn >= FORGOTTEN_AFTER[rank(q)])
     .sort((a, b) => order[rank(a)] - order[rank(b)] || a.touchedTurn - b.touchedTurn)
 }
 

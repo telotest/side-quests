@@ -57,7 +57,7 @@ const quest = (fields: object) => ({
   takeaway: '',
   ...fields,
 })
-const found = (fields: object) => ({ main: null, newQuests: [], answered: [], revisited: [], ...fields })
+const found = (fields: object) => ({ main: null, newQuests: [], settled: [], revisited: [], feedback: 'none', ...fields })
 
 /** The engine beneath the mod: files, a store, and a model that `answer`s. */
 function world(on: On, files: Record<string, string>, answer: (ask: string) => object | null) {
@@ -181,9 +181,9 @@ test('a question asked in a side chat is caught, linked and kept for later', asy
   await ui.press({ key: 'undo' })
   expect(await ui.find({ type: 'Text', text: /How the drift nudge works/ })).toBeTruthy()
   await press('d-')
-  expect(await ui.find({ type: 'Text', text: /^Answered$/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Resolved$/ })).toBeTruthy()
   await w.clock.advance(8_000)
-  expect(await ui.find({ type: 'Text', text: /^Answered$/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /^Resolved$/ })).toBe(undefined)
   await ui.unmount()
 })
 
@@ -207,7 +207,7 @@ test('a later answer resolves the quest by itself, wherever it was given', async
     const id = /"id":"(\w+)","title":"What a migration is"/.exec(ask)?.[1]
 
     return id
-      ? found({ answered: [{ id, takeaway: 'A versioned change to the database.' }], newQuests: [quest({ title: 'Undoing a migration', parentId: id })] })
+      ? found({ settled: [{ id, how: 'confirmed', takeaway: 'A versioned change to the database.', left: '' }], newQuests: [quest({ title: 'Undoing a migration', parentId: id })] })
       : found({
           main: { goal: 'Ship the login fix', nextStep: 'Claim the card', progressed: true },
           newQuests: [quest({ title: 'What a migration is' })],
@@ -227,7 +227,124 @@ test('a later answer resolves the quest by itself, wherever it was given', async
   const answered = (await ui.findAll({ type: 'Button' })).find(b => b.text === 'What a migration is')
   await ui.press({ key: String(answered?.key) })
   expect(await ui.find({ type: 'Text', text: /versioned change/ })).toBeTruthy()
-  expect(JSON.stringify(await ui.drawn())).toContain('Answered in side chat: migrations')
+  expect(JSON.stringify(await ui.drawn())).toContain('Resolved in side chat: migrations')
+  await ui.unmount()
+})
+
+test('a half-settled quest shrinks to what is left, then resolves', async ($, on) => {
+  let n = 0
+  const w = world(on, { [`${DIR}/${MAIN}.jsonl`]: mainFile }, ask => {
+    const id = /"id":"(\w+)"/.exec(ask)?.[1] ?? ''
+    n++
+    if (n === 1) return found({ newQuests: [quest({ title: 'Author name and icon', question: 'Which author and icon?', kind: 'action' })] })
+
+    return found({ settled: [n === 2 ? { id, how: 'done', takeaway: 'Author is Ethan Park.', left: 'Add an icon' } : { id, how: 'done', takeaway: 'Icon added.', left: '' }] })
+  })
+  await $.session.start(start)
+  const say = async (answer: string, ...texts: string[]) => {
+    for (const text of texts) await $.prompt.submit({ text } as never)
+    await $.turn.complete({ answer, reason: 'answer', durationMs: 1, isAborted: false, turnId: `t${n}` })
+    await w.clock.advance(10)
+  }
+  await say('It needs an author and an icon.', 'can I list it')
+
+  // The second message arrives while the first is being worked on; both count.
+  await say('The author is set.', 'publish it', 'use Ethan Park')
+  expect(w.asks[1]).toContain('Which author and icon?')
+  expect(w.asks[1]).toContain('<user_message>\npublish it\n\nuse Ethan Park\n</user_message>')
+  const ui = await $.ui.mount(PANE)
+  expect((await ui.find({ type: 'Text', text: /side quest/ }))?.text).toBe('1 side quest')
+  expect(await ui.find({ type: 'Text', text: /^Author name and icon$/ })).toBe(undefined)
+  const left = (await ui.findAll({ type: 'Button' })).find(b => b.text === 'Add an icon')
+  await ui.press({ key: String(left?.key) })
+  expect(await ui.find({ type: 'Text', text: /Author is Ethan Park/ })).toBeTruthy()
+
+  await say('Added it.', 'make the icon')
+  expect(w.asks[2]).toContain('"settledSoFar":"Author is Ethan Park."')
+  expect(w.asks[2]!.includes('use Ethan Park')).toBe(true)
+  expect(w.asks[2]).toContain('<user_message>\nmake the icon\n</user_message>')
+  expect((await ui.find({ type: 'Text', text: /side quest/ }))?.text).toBe('0 side quests')
+  expect((await ui.findAll({ type: 'Button' })).some(b => b.text?.includes('1 resolved'))).toBe(true)
+  await ui.unmount()
+})
+
+test('an answer or a choice alone never closes a quest', async ($, on) => {
+  const steps = [
+    () => found({ newQuests: [quest({ title: 'What a merge base is', answered: true, takeaway: 'The last shared commit.' }), quest({ title: 'Add an icon', kind: 'action' })] }),
+    (ids: string[]) => found({ settled: [{ id: ids[0], how: 'explained', takeaway: 'The last shared commit.', left: '' }, { id: ids[1], how: 'decided', takeaway: 'A green tick.', left: '' }] }),
+    (ids: string[]) => found({ settled: [{ id: ids[1], how: 'dropped', takeaway: 'No icon after all.', left: '' }] }),
+    (ids: string[]) => found({ revisited: [ids[0]] }),
+    (ids: string[]) => found({ settled: [{ id: ids[0], how: 'confirmed', takeaway: 'Said it in their own words.', left: '' }] }),
+  ]
+  let n = 0
+  const w = world(on, { [`${DIR}/${MAIN}.jsonl`]: mainFile }, ask =>
+    steps[n++]!([...ask.matchAll(/"id":"(\w+)"/g)].map(m => m[1]!)),
+  )
+  await $.session.start(start)
+  const ui = await $.ui.mount(PANE)
+  const say = async () => {
+    await $.prompt.submit({ text: 'go on' } as never)
+    await $.turn.complete({ answer: 'ok', reason: 'answer', durationMs: 1, isAborted: false, turnId: `t${n}` })
+    await w.clock.advance(10)
+  }
+  const state = async () => ({
+    count: (await ui.find({ type: 'Text', text: /side quest/ }))?.text,
+    settled: (await ui.findAll({ type: 'Text', text: /^Looks settled$/ })).length,
+  })
+  await say()
+  expect(await state()).toEqual({ count: '2 side quests', settled: 1 })
+  await say()
+  expect(await state()).toEqual({ count: '2 side quests', settled: 1 })
+  await say()
+  expect(await state()).toEqual({ count: '2 side quests', settled: 2 })
+  await say()
+  expect(await state()).toEqual({ count: '2 side quests', settled: 1 })
+  await say()
+  expect(await state()).toEqual({ count: '1 side quest', settled: 1 })
+  await ui.unmount()
+})
+
+test('thanks and an unrelated follow-up close only the quest just answered', async ($, on) => {
+  const answered = (title: string) => quest({ title, answered: true, takeaway: `About ${title}.` })
+  const react = (feedback: string, isRelated: boolean) => (ids: string[]) =>
+    found({ feedback, isRelated: Object.fromEntries(ids.map(id => [id, isRelated])) })
+  const steps = [
+    () => found({ newQuests: [answered('Rebase')] }),
+    () => found({ newQuests: [answered('Merge base')] }),
+    react('none', false),
+    () => found({ newQuests: [answered('Lockfile')] }),
+    react('only', false),
+    react('none', false),
+    () => found({ newQuests: [answered('Hooks')] }),
+    react('withMore', true),
+    () => found({ newQuests: [answered('Tags')] }),
+    react('withMore', false),
+  ]
+  let n = 0
+  const w = world(on, { [`${DIR}/${MAIN}.jsonl`]: mainFile }, ask =>
+    steps[n++]!([...ask.matchAll(/"id":"(\w+)"/g)].map(m => m[1]!)),
+  )
+  await $.session.start(start)
+  const ui = await $.ui.mount(PANE)
+  const count = async () => {
+    await $.prompt.submit({ text: 'next' } as never)
+    await $.turn.complete({ answer: 'ok', reason: 'answer', durationMs: 1, isAborted: false, turnId: `t${n}` })
+    await w.clock.advance(10)
+
+    return (await ui.find({ type: 'Text', text: /side quest/ }))?.text
+  }
+  const counts: (string | undefined)[] = []
+  for (const _ of steps) counts.push(await count())
+  // Moving on without thanks keeps "Merge base"; thanks, then moving on, closes
+  // "Lockfile"; thanks with a related question keeps "Hooks"; "Tags" closes at once.
+  expect(counts.map(c => Number(c?.split(' ')[0]))).toEqual([1, 2, 2, 3, 3, 2, 3, 3, 4, 3])
+  expect(w.asks[2]!.split('"justAnswered":true')).toHaveLength(2)
+  const names = (await ui.findAll({ type: 'Button' })).map(b => b.text ?? '')
+  for (const name of ['Rebase', 'Merge base', 'Hooks']) expect(names.some(t => t.startsWith(name))).toBe(true)
+  await ui.press({ key: 'fold-done' })
+  const done = (await ui.findAll({ type: 'Button' })).find(b => b.text === 'Lockfile')
+  await ui.press({ key: String(done?.key) })
+  expect(await ui.find({ type: 'Text', text: /^About Lockfile/ })).toBeTruthy()
   await ui.unmount()
 })
 

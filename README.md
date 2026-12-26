@@ -27,9 +27,9 @@ In the desktop app: click + next to the message box, then Plugins, Add marketpla
 - **Quiet until needed:** nothing shows until a side quest is saved. Then a small line above the message box says how many are open, or which one to come back to. Press **Open** to see the pane.
 - **Main quest:** your goal and its one next step, at the top of the pane. It's judged from everything you've said in the main chat, and corrects itself as that becomes clearer. Press the pencil to write it yourself; it then stays as you wrote it.
 - **Catches questions by itself**, in the main chat and in every side chat opened from it. There is no command to type.
-- **Links each quest to its chat:** see where it was asked and where it was answered, and open that side chat.
+- **Links each quest to its chat:** see where it was asked and where it was resolved, and open that side chat.
 - **Quests from quests:** a question that grew out of another one is nested under it.
-- **Resolves by itself:** when any chat answers a quest, it moves to the answered list with a one-line takeaway. Press its green tick to reopen it if it's still unclear.
+- **Resolves by itself, carefully:** a quest closes only after real follow-through: you asked for it and it got done, you say you did it, checked it or understood it, or you're happy with the answer ("ok thanks") and move on to something unrelated. One question and one answer isn't enough; the quest stays open, marked **Looks settled**. If only part of it is done, it shrinks to what's left. Press a green tick to reopen a resolved quest.
 - **Come back to:** an open quest nobody has mentioned for a while is brought back in that small line and in the pane, one at a time. Ones you said you'd do "later" come first.
 - **Left from earlier sessions:** open quests from other sessions in the same folder can be brought back or dropped from the pane.
 
@@ -39,12 +39,12 @@ Each quest has at most three actions, shown as icons. Hover over one to see its 
 
 | Icon | What it does |
 | --- | --- |
-| Circle | Marks the quest answered |
+| Circle | Marks the quest resolved |
 | Speech bubble | Puts the question in the message box as a side chat (`/btw`). Delete `/btw` to ask it in the main chat |
 | Bin | Deletes the quest. Press the quest's title to see it, along with where the question was asked |
 | Clock | On "Come back to" only: not now |
 
-Marking, reopening, deleting and "not now" can be undone for a few seconds with the arrow above the list. Answered quests and ones from earlier sessions stay folded until you open them.
+Marking, reopening, deleting and "not now" can be undone for a few seconds with the arrow above the list. Resolved quests and ones from earlier sessions stay folded until you open them.
 
 ## Commands (optional)
 

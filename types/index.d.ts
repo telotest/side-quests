@@ -17,7 +17,12 @@ export type SideQuest = {
   isLater: boolean
   source: Source
   parentId?: string
+  /** What was learned, decided or done; on an open quest, the part settled so far. */
   takeaway?: string
+  /** Answered or dropped in passing: still open, but not brought back. */
+  looksSettled?: boolean
+  /** The person was happy with the answer; the next message shows if they are past it. */
+  isThanked?: boolean
   answeredIn?: Source
   createdAt: number
   /** The exchange count when it last came up or was snoozed. */

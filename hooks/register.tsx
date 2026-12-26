@@ -4,7 +4,6 @@ import type { EngineInterface, Register, RenderChildren } from 'claude-code'
 import {
   EMPTY,
   SAID_CHARS,
-  SCHEMA,
   SYSTEM,
   buildAsk,
   cleanPrompt,
@@ -18,6 +17,7 @@ import {
   parseReply,
   readRows,
   readSaid,
+  schemaFor,
 } from './logic'
 import { ICONS } from './icons'
 import type { IconName } from './icons'
@@ -122,12 +122,13 @@ async function drainOne($: EngineInterface): Promise<boolean> {
   const x = (await read($, queue))[0]
   if (!x) return false
 
+  const current = await read($, board)
   const r = await $.model
     .complete({
       model: 'haiku',
       system: SYSTEM,
-      prompt: buildAsk(await read($, board), x, said ?? []),
-      schema: SCHEMA,
+      prompt: buildAsk(current, x, said ?? []),
+      schema: schemaFor(current),
       maxTokens: 1500,
       timeoutMs: 45_000,
     })
@@ -439,7 +440,11 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', ($, e, next) => {
-    if (!e.isMeta && !e.command) lastPrompt = cleanPrompt(e.text)
+    if (!e.isMeta && !e.command) {
+      // A message sent while Claude works adds to the one it is working on.
+      const text = cleanPrompt(e.text)
+      lastPrompt = lastPrompt ? `${lastPrompt}\n\n${text}` : text
+    }
 
     return next(e)
   })
@@ -534,7 +539,7 @@ export const register: Register = on => {
     const ask = (q: SideQuest) => fill($, `/btw ${q.question}`)
     const drop = (q: SideQuest) => changeWithUndo($, q, 'Deleted', remove(q.id))
     const reopen = (q: SideQuest) =>
-      changeWithUndo($, q, 'Reopened', x => patch(q.id, { status: 'open', touchedTurn: x.turn })(x))
+      changeWithUndo($, q, 'Reopened', x => patch(q.id, { status: 'open', looksSettled: false, isThanked: false, touchedTurn: x.turn })(x))
 
     const from = (key: string, verb: string, s: Source) =>
       s.chat === 'main' ? (
@@ -547,34 +552,35 @@ export const register: Register = on => {
       const isDone = q.status === 'done'
       const isOpen = v.openId === q.id
       const where = isDone ? q.answeredIn : q.origin === 'added' ? undefined : q.source
-      const verb = isDone ? 'Answered' : q.origin === 'spotted' ? 'Came up' : 'Asked'
+      const verb = isDone ? 'Resolved' : q.origin === 'spotted' ? 'Came up' : 'Asked'
 
       return (
         <Box key={`q-${q.id}`} flexDirection="column" gap="xs" marginLeft={depth > 0 ? 'md' : undefined}>
           <Box key={`r-${q.id}`} gap="xs" alignItems="flex-start">
             {isDone
               ? icon(`o-${q.id}`, 'answered', 'Still unclear? Reopen', () => reopen(q))
-              : icon(`d-${q.id}`, 'open', 'Mark answered', () =>
-                  changeWithUndo($, q, 'Answered', patch(q.id, { status: 'done' })),
+              : icon(`d-${q.id}`, 'open', 'Mark resolved', () =>
+                  changeWithUndo($, q, 'Resolved', patch(q.id, { status: 'done' })),
                 )}
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Button key={`t-${q.id}`} plain label={q.title} onPress={() => update($, view, toggleOpen(q.id))}>
                 <Box flexDirection="column">
                   <Text dimColor={isDone} weight={isOpen ? 'medium' : 'regular'}>{q.title}</Text>
+                  {!isDone && q.looksSettled && !isOpen && <Text dimColor size="caption">Looks settled</Text>}
                 </Box>
               </Button>
             </Box>
             {isDone
               ? isOpen && icon(`x-${q.id}`, 'bin', 'Delete', () => drop(q))
               : icon(`a-${q.id}`, 'ask', 'Ask in side chat', () => ask(q))}
-            {isDone ? hint(`o-${q.id}`, 'Still unclear? Reopen', 'left') : hint(`d-${q.id}`, 'Mark answered', 'left')}
+            {isDone ? hint(`o-${q.id}`, 'Still unclear? Reopen', 'left') : hint(`d-${q.id}`, 'Mark resolved', 'left')}
             {isDone ? isOpen && hint(`x-${q.id}`, 'Delete', 'right') : hint(`a-${q.id}`, 'Ask in side chat', 'right')}
           </Box>
 
           {isOpen && (
             <Box key={`m-${q.id}`} gap="xs" alignItems="flex-start" marginLeft={4}>
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
-                {q.takeaway && <Text size="footnote">{q.takeaway}</Text>}
+                {q.takeaway && <Text size="footnote">{!isDone && q.looksSettled ? `Looks settled: ${q.takeaway}` : q.takeaway}</Text>}
                 {!isDone && q.question !== q.title && <Text dimColor size="footnote">{q.question}</Text>}
                 {!isDone && q.isLater && <Text dimColor size="caption">You said you'd come back to this</Text>}
                 {where && from(`s-${q.id}`, verb, where)}
@@ -643,7 +649,7 @@ export const register: Register = on => {
             <Box key="back-row" alignItems="center" gap="xs">
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text dimColor size="caption">
-                  {back.isLater ? "You said you'd come back to this" : 'Still not answered'}
+                  {back.isLater ? "You said you'd come back to this" : 'Still open'}
                 </Text>
               </Box>
               {icon('back-side', 'ask', 'Ask in side chat', () => ask(back))}
@@ -677,7 +683,7 @@ export const register: Register = on => {
           {tree(open)}
         </Box>
 
-        {done.length > 0 && fold('done', `${done.length} answered`, () => tree(done.slice(-12).reverse()))}
+        {done.length > 0 && fold('done', `${done.length} resolved`, () => tree(done.slice(-12).reverse()))}
 
         {earlier.length > 0 &&
           fold('earlier', `${earlier.length} from earlier sessions`, () =>
