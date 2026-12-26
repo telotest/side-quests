@@ -1,5 +1,6 @@
 {
   "name": "side-quests",
   "owner": { "name": "Ethan Park" },
+  "description": "Side Quests, a mod that keeps track of the questions that come up while you work with Claude",
   "plugins": [{ "name": "side-quests", "source": "./" }]
 }

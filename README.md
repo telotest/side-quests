@@ -33,6 +33,12 @@ In the desktop app: click + next to the message box, then Plugins, Add marketpla
 - **Come back to:** an open quest nobody has mentioned for a while is brought back in that small line and in the pane, one at a time. Ones you said you'd do "later" come first.
 - **Left from earlier sessions:** open quests from other sessions in the same folder can be brought back or dropped from the pane.
 
+## Examples
+
+- While building an app, you ask "btw what is a lockfile?". It's saved as a side quest, gets its answer, and is marked **Looks settled**. Say "ok thanks" and go back to your app, and it closes.
+- You say "I want an icon for this later". It's saved as a "later" quest, and comes back in the small line when nobody has mentioned it for a while.
+- You ask something in a side chat with `/btw`. The quest shows up in the main chat's pane, linked to that side chat.
+
 ## The pane
 
 Each quest has at most three actions, shown as icons. Hover over one to see its name.
@@ -60,9 +66,15 @@ A side chat runs as its own session, so the mod reads its transcript from the fo
 
 ## Cost and data
 
-One short Haiku call per reply, in the main chat and in its side chats, unless you turn it off with `/quests off`. Your messages and the answers go to the same Claude account the session uses. Open quests are kept on your computer.
+One short Haiku call per reply, in the main chat and in its side chats, unless you turn it off with `/quests off`. Your messages and the answers go to the same Claude account the session uses. Nothing is sent to the author of this mod.
+
+Open quests are kept on your computer, outside any project, for up to 60 days, so another session in the same folder can bring them back.
 
 ## Limits
 
 - Opening a side chat from the pane works on macOS only.
 - Quests carry over between sessions only where the mod is installed in both.
+
+## Help
+
+If something looks wrong, `/quests off` stops it in that chat. Report problems at [github.com/telotest/side-quests/issues](https://github.com/telotest/side-quests/issues).

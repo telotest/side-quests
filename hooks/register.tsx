@@ -312,9 +312,12 @@ async function work($: EngineInterface) {
     while (!(await read($, isOff)) && (await drainOne($))) {
       // One exchange at a time, so each sees the quests before it.
     }
-    const open = (await read($, board)).side.filter(q => q.status !== 'done')
+    const b = await read($, board)
+    const open = b.side.filter(q => q.status !== 'done')
     const text = JSON.stringify(open)
-    if (text !== lastSaved) {
+    // A chat that is closing reads as one that never began; its quests are kept.
+    const isGone = b.turn === 0 && b.side.length === 0
+    if (text !== lastSaved && !isGone) {
       const kept: Kept = { cwd: await $.session.cwd(), at: await $.clock.now(), quests: open }
       await (open.length > 0 ? $.store.set(keyOf(own), kept) : $.store.delete(keyOf(own)))
       lastSaved = text
