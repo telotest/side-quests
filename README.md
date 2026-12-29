@@ -1,17 +1,24 @@
 # Side Quests
 
-A Claude Code mod for learning without losing the plot.
+Every answer opens another question. Side Quests keeps track of them, so you can get back to what you were doing.
 
-When you learn with an AI, every answer opens new tangents: a term you don't know, a "wait, why?", a tool to try later. Side Quests keeps track of your **main quest**, and after each reply it picks out the **side quests** that came up, so you can save them, finish them, and get back to what you were doing. It stays out of the way: you see one small line above the message box, and a pane beside the chat when you ask for it.
+<img src="images/demo.gif" width="830" alt="An animation of one chat, shown twice. First, someone starts building a tiny Git to learn how it works. Their questions push the goal off the top of the chat, until they type: wait, where was I? Then the same chat plays with Side Quests. The goal stays pinned beside it, each question is saved with the reason, one is ticked off after they say thanks, and one they said they would do later is kept.">
 
-Two examples, drawn from demo chats. The quests are the ones the mod picked out by itself.
+After each reply, a short Claude Haiku call sorts what you said. It closes a quest only when it's sure, because one left open costs you a glance and one closed by mistake is forgotten.
 
-- **Fixing something odd:** a garden sensor's battery dies in 3 days
-- **Learning by building:** a tiny version of Git, to see how it works
+<details>
+<summary>The same chat, step by step</summary>
+<br>
 
-<img src="images/demo-sensor.png" width="410" alt="Main quest: fix ESP32 garden sensor draining battery in days. Three side quests: the difference between light sleep and deep sleep, which looks settled, why voltage regulators draw idle current, and designing a proper case."> <img src="images/demo-git.png" width="410" alt="Main quest: build a tiny Git clone in Python. Two side quests: what happens when two files share a hash, which looks settled, and how Git packfiles work, saved to come back to. One resolved: why Git names objects by hash.">
+<img src="images/how-it-works.png" width="830" alt="Five messages and what Side Quests does with each. 1: I want to understand how Git works by building a tiny version. It becomes the main quest, because it is what you came for. 2: why does Git use hashes for names? Saved as a side quest, because it asks how something works and is not a step of the build. 3: ah ok thanks, now how do I store a folder? The hash question is ticked off, because you were happy with the answer and went back to building. 4: what happens if two files get the same hash? It stays open, marked Looks settled, because it got an answer but nothing shows it sank in. 5: I want to learn how packfiles work later. Saved and brought back if nobody mentions it for a while, because you said later.">
 
-The small line above the message box:
+</details>
+
+It works for fixing things too. Here someone is finding out why a garden sensor's battery dies in 3 days:
+
+<img src="images/demo-sensor.png" width="410" alt="Main quest: fix ESP32 garden sensor draining battery in days. Three side quests: the difference between light sleep and deep sleep, which looks settled, why voltage regulators draw idle current, and designing a proper case.">
+
+The rest of the time, you only see one small line:
 
 <img src="images/line.png" width="540" alt="A line above the message box that says 4 side quests saved, with a Close button for the pane">
 
@@ -44,12 +51,6 @@ In the desktop app: click + next to the message box, then Plugins, Add marketpla
 - **Learns from you:** when you close or reopen a quest by hand, it remembers. Once you've closed at least three that ended the same way, it can close similar ones by itself. Once you've reopened one, it leaves similar ones open. Both need your past clicks and the quest's topic to agree. Open a quest to see when this happened.
 - **Come back to:** an open quest nobody has mentioned for a while is brought back in that small line and in the pane, one at a time. Ones you said you'd do "later" come first.
 - **Left from earlier sessions:** open quests from other sessions in the same folder can be brought back or dropped from the pane.
-
-## Examples
-
-- While building an app, you ask "btw what is a lockfile?". It's saved as a side quest, gets its answer, and is marked **Looks settled**. Say "ok thanks" and go back to your app, and it closes.
-- You say "I want an icon for this later". It's saved as a "later" quest, and comes back in the small line when nobody has mentioned it for a while.
-- You ask something in a side chat with `/btw`. The quest shows up in the main chat's pane, linked to that side chat.
 
 ## The pane
 
