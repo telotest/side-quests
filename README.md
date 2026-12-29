@@ -4,6 +4,12 @@ A Claude Code mod for learning without losing the plot.
 
 When you learn with an AI, every answer opens new tangents: a term you don't know, a "wait, why?", a tool to try later. Side Quests keeps track of your **main quest**, and after each reply it picks out the **side quests** that came up, so you can save them, finish them, and get back to what you were doing. It stays out of the way: you see one small line above the message box, and a pane beside the chat when you ask for it.
 
+<img src="images/pane.png" width="418" alt="The quests pane: the main quest and its next step at the top, four open side quests with a circle to tick and a button to ask, and nine resolved ones folded away">
+
+The small line above the message box:
+
+<img src="images/line.png" width="540" alt="A line above the message box that says 4 side quests saved, with a Close button for the pane">
+
 ## Install
 
 In the terminal you need Claude Code 2.1.292 or later (check with `claude --version`).
