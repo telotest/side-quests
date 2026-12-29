@@ -4,7 +4,12 @@ A Claude Code mod for learning without losing the plot.
 
 When you learn with an AI, every answer opens new tangents: a term you don't know, a "wait, why?", a tool to try later. Side Quests keeps track of your **main quest**, and after each reply it picks out the **side quests** that came up, so you can save them, finish them, and get back to what you were doing. It stays out of the way: you see one small line above the message box, and a pane beside the chat when you ask for it.
 
-<img src="images/pane.png" width="418" alt="The quests pane: the main quest and its next step at the top, four open side quests with a circle to tick and a button to ask, and nine resolved ones folded away">
+Two examples, drawn from demo chats. The quests are the ones the mod picked out by itself.
+
+- **Fixing something odd:** a garden sensor's battery dies in 3 days
+- **Learning by building:** a tiny version of Git, to see how it works
+
+<img src="images/demo-sensor.png" width="410" alt="Main quest: fix ESP32 garden sensor draining battery in days. Three side quests: the difference between light sleep and deep sleep, which looks settled, why voltage regulators draw idle current, and designing a proper case."> <img src="images/demo-git.png" width="410" alt="Main quest: build a tiny Git clone in Python. Two side quests: what happens when two files share a hash, which looks settled, and how Git packfiles work, saved to come back to. One resolved: why Git names objects by hash.">
 
 The small line above the message box:
 
