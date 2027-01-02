@@ -23,6 +23,7 @@ They work in a main chat and open side chats from it. You get the current quests
 
 Return JSON only:
 {
+  "parts": [ { "says": string, "is": "step"|"tangent"|"later"|"other" } ],
   "main": { "goal": string, "nextStep": string, "progressed": boolean } | null,
   "newQuests": [ { "title": string, "question": string, "kind": "concept"|"skill"|"reference"|"curiosity"|"action", "origin": "asked"|"spotted", "parentId": string, "later": boolean, "answered": boolean, "takeaway": string } ],
   "settled": [ { "id": string, "how": "explained"|"dropped"|"decided"|"confirmed"|"done", "takeaway": string, "left": string } ],
@@ -30,6 +31,14 @@ Return JSON only:
   "feedback": "none"|"only"|"withMore",
   "isRelated": { [id of each quest marked "justAnswered"]: boolean }
 }
+
+parts: first split the user's message into the separate things it says or asks, in order. One sentence can hold two. "says" is that part in a few of their own words. "is" is one of:
+- "later": something they want to do, look into or come back to another time, however they put it ("later", "at some point", "another day", "remind me"). It is "later" even when it belongs to the main goal.
+- "step": work on the main goal now: how to make, fix, choose or set up the next piece of it, what comes next, or a problem met while doing it. If the goal is to learn a subject, moving on to its next topic; asking what one word or idea in it means is a "tangent".
+- "tangent": a question they could skip and still take the next step: why something is the way it is, how something works underneath, what a word means, what a thing is or is good for, even a thing the next step uses. Also any request that has nothing to do with the main goal.
+- "other": thanks, a yes or no, a fact or result they report, small talk, a test message.
+Judge each part by what the user wrote, on its own, even if the answer ties two parts together. Asking what to do first, now or next is a "step", also right after a "later" part: in "I want dark mode later. What do I build first?" the question is about the main goal, not about dark mode.
+In a side chat, every question is a "tangent".
 
 main
 - For a side chat exchange, return null.
@@ -44,14 +53,14 @@ main
 - progressed is true only if this exchange moved the main goal forward.
 
 newQuests
-- "asked": every tangent the user raised. Several questions in one message are several quests. In a side chat, the user's question is a side quest by definition.
+- "asked": one quest for each "tangent" part and one for each "later" part. Never one for a "step" or "other" part, and never one quest made from two parts.
 - "spotted": something important the answer opened up that the user did not ask about and will likely need. At most 1, and usually none.
 - Do not add the main request itself, small talk, test messages, a yes/no to the assistant, or anything already in the list (use "revisited" or "settled" with its id).
 - One quest holds one thing. Two things that can be settled separately are two quests.
 - title: at most 8 words, specific enough to recognise in a week. question: the full question to ask later, understandable with no other context.
 - parentId: the id of the existing quest this one grew out of, else "".
 - Lines starting with ">" are text the user highlighted; what follows is about that text.
-- later: true if the user said to save it, check it later or come back to it.
+- later: true for a "later" part, or if the user said to save it.
 - answered: true only if this answer really explained it. An answer about HOW to save or track the question does not answer it. If later is true, answered is false.
 - takeaway: when answered, what was learned in one line of at most 20 words; else "".
 
@@ -84,6 +93,11 @@ const HOWS = ['explained', 'dropped', 'decided', 'confirmed', 'done'] as const
 type How = (typeof HOWS)[number]
 
 const FIELDS = {
+  // First, so the message is taken apart before anything is made of it.
+  parts: {
+    type: 'array',
+    items: object({ says: text, is: { type: 'string', enum: ['step', 'tangent', 'later', 'other'] } }),
+  },
   main: {
     anyOf: [{ type: 'null' }, object({ goal: text, nextStep: text, progressed: flag })],
   },
